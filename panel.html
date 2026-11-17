@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grab</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <div class="row top">
+      <div class="brand"><img src="icons/32.png" alt=""> Grab</div>
+      <div class="icons">
+        <button id="refresh" class="icon" title="Scan the page again">
+          <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"/></svg>
+        </button>
+        <button id="settingsBtn" class="icon" title="Settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="settings" class="settings" hidden>
+      <label><input type="checkbox" id="overlayToggle"> Show a Download button on Instagram, TikTok and videos</label>
+      <p>Files are saved to <b>Downloads/Grab/&lt;site&gt;/</b>.</p>
+    </div>
+
+    <div class="row">
+      <span id="count">Scanning…</span>
+      <button id="selectAll" class="ghost">Select all</button>
+    </div>
+
+    <div class="row filters">
+      <div class="seg" id="typeSeg">
+        <button data-type="all" class="on">All</button>
+        <button data-type="video">Videos</button>
+        <button data-type="image">Images</button>
+      </div>
+      <select id="minSize" title="Minimum size">
+        <option value="0">Any size</option>
+        <option value="300">300px+</option>
+        <option value="720">720px+</option>
+        <option value="1080">1080px+</option>
+      </select>
+      <select id="sort" title="Sort">
+        <option value="page">Page order</option>
+        <option value="largest">Largest file</option>
+      </select>
+      <button id="layout" class="icon" title="Switch layout">
+        <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="list"></main>
+  <div id="empty" class="empty" hidden></div>
+
+  <footer>
+    <button id="dlSelected" disabled>Select items to download</button>
+  </footer>
+  <div id="toast" class="toast"></div>
+
+  <script src="panel.js"></script>
+</body>
+</html>

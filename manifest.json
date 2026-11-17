@@ -1,0 +1,83 @@
+{
+  "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv7FNB0GNUSbE3tQKSHsQ1YBV55UM0zFl4oLY40C0aMO0+q35vcvKyxVMPxXHCuEuvxSqLwwvbuSqiPrNfmgA89EWEwL6d4iynz8Ha/OkOjXG3r+5nGRNKnfBZAptdTzIU3nPrtFKydvfIix3U/Zg+8sdhiYK3mnsgtb6Aghm2DLp7VS74KyISh5ot/p1MI9Sg8aRiOiqVSZDHXDPvgoiKJCRkgLZznAgSt4rX1kR/nYGhAsQUKV1/FqZEcyu/YKahFI9Nt2k2GkvHVxWGuFAagcOslrr3s3Kdfzdotz7dvDZxopzZsJJmkLEIzz+S9YoNRnUZHxI9Xxibey10g1dnwIDAQAB",
+  "name": "Grab – Media Downloader",
+  "short_name": "Grab",
+  "version": "0.6.1",
+  "description": "Download images and videos from any page in full quality. Instagram, TikTok, X, LinkedIn and YouTube (with the Grab helper) – TikTok saves without the watermark.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "sidePanel",
+    "downloads",
+    "scripting",
+    "tabs",
+    "storage",
+    "offscreen",
+    "declarativeNetRequestWithHostAccess",
+    "clipboardRead",
+    "nativeMessaging",
+    "notifications"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "action": {
+    "default_title": "Grab – download this video",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "commands": {
+    "download-current": {
+      "suggested_key": {
+        "default": "Alt+Shift+D",
+        "mac": "Alt+Shift+D"
+      },
+      "description": "Download the video or photo you're looking at"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.instagram.com/*",
+        "*://*.tiktok.com/*",
+        "*://*.x.com/*",
+        "*://x.com/*",
+        "*://*.twitter.com/*",
+        "*://*.linkedin.com/*"
+      ],
+      "js": [
+        "extract.js",
+        "hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "extract.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

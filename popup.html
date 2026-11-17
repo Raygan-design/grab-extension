@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Grab</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="icons/32.png" alt=""> Grab</div>
+    <button id="settingsBtn" class="icon" title="Settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg>
+    </button>
+  </header>
+
+  <form id="linkForm" class="link" autocomplete="off">
+    <input id="link" type="url" placeholder="Paste a link – TikTok, Instagram, X…" spellcheck="false">
+    <button id="go" type="submit" title="Get this video">Get</button>
+  </form>
+  <div id="clipHint" class="hint" hidden>Link from your clipboard – press Get</div> <!-- @strip-line:clipboard -->
+
+  <section id="settings" class="settings" hidden>
+    <label><input type="checkbox" id="overlay"> Show a Download button when I hover videos</label>
+    <p>Shortcut: <kbd id="shortcut">⌥⇧D</kbd> saves what you're watching. <a href="#" id="shortcutLink">Change</a></p>
+  </section>
+
+  <main id="main">
+    <div id="loading" class="state">Looking for the video…</div>
+
+    <div id="found" hidden>
+      <div class="preview" id="preview"></div>
+      <div class="meta">
+        <span id="who"></span>
+        <span class="chips" id="chips"></span>
+      </div>
+      <button id="download" class="primary">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+        <span id="dlLabel">Download video</span>
+      </button>
+      <div id="done" class="done" hidden>
+        <span id="doneText">Saved ✓</span>
+        <button id="showFile" class="link">Show in Finder</button>
+      </div>
+    </div>
+
+    <div id="none" class="state" hidden></div>
+
+    <!-- @strip-start:youtube -->
+    <div id="yt" hidden>
+      <div class="preview yt" id="ytPreview"></div>
+      <div class="meta">
+        <span id="ytTitle"></span>
+        <span class="chips" id="ytChips"></span>
+      </div>
+      <div class="opts" id="ytOpts" role="radiogroup" aria-label="Quality"></div>
+      <p class="note" id="ytNote" hidden></p>
+      <button id="ytDownload" class="primary">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+        <span id="ytLabel">Download</span>
+      </button>
+      <div id="ytProg" class="prog" hidden>
+        <div class="bar"><i id="ytBar"></i></div>
+        <div class="split"><span id="ytStatus"></span><button id="ytCancel" class="link">Cancel</button></div>
+      </div>
+      <div id="ytDone" class="done" hidden>
+        <span id="ytDoneText"></span>
+        <button id="ytShow" class="link">Show in Finder</button>
+      </div>
+      <div id="ytFix" class="fix" hidden>
+        <button id="ytUpdate" class="secondary">Update the YouTube engine</button>
+      </div>
+    </div>
+
+    <div id="setup" class="setup" hidden>
+      <b>One-time setup for YouTube</b>
+      <p>YouTube hides its video files, so Grab needs a small helper on your Mac. Open <b>Terminal</b>, paste this and press Return:</p>
+      <code id="setupCmd"></code>
+      <button id="copyCmd" class="secondary">Copy command</button>
+      <button id="recheck" class="primary small">I ran it – check again</button>
+    </div>
+    <!-- @strip-end:youtube -->
+  </main>
+
+  <footer>
+    <button id="all" class="secondary">
+      <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+      Grab everything on this page
+    </button>
+  </footer>
+
+  <script src="ytcommon.js"></script> <!-- @strip-line:youtube -->
+  <script src="popup.js"></script>
+</body>
+</html>

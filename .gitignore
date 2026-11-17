@@ -1,0 +1,8 @@
+# generated – rebuild with:  python3 store/build.py   and   python3 store/assets/make.py
+store/dist/
+store/assets/work/
+
+# clutter
+.DS_Store
+__pycache__/
+*.pyc

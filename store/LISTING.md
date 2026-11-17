@@ -1,0 +1,79 @@
+# Chrome Web Store listing – ready to paste
+
+Replace anything in **[BRACKETS]**. Keep the claims below as they are: they match what the store build really does.
+
+## Name
+Working name: **Grab Media Saver** (change with `python3 store/build.py --name "Your Name"`).
+- Check the name is free in the Web Store search before you commit to it.
+- Don't put another company's name in it ("Instagram downloader" etc. can be rejected under the trademark rules).
+
+## Summary (limit 132 characters – this is the manifest description)
+> Save images and videos you have the right to use from the pages you visit. One click, no account, nothing leaves your computer.
+
+## Detailed description
+> Grab Media Saver lets you preview and save the images and videos on the pages you visit.
+>
+> **How it works**
+> • **Click the toolbar icon** – you see the video or photo you're looking at, with its size and quality, and one Download button. Nothing is saved until you press it.
+> • **On-page button** – on supported sites, point at a video or photo and press Download.
+> • **Paste a link** – paste a post link and Grab shows its video or photo so you can save it.
+> • **See everything on a page** – open the side panel for a list of every image and video on the page, with format, dimensions and file size. Filter, sort and download several at once.
+> • **Keyboard shortcut** – Option+Shift+D (Alt+Shift+D on Windows) saves what's on screen.
+>
+> **Made for people who work with media**
+> Files are saved in their original quality, named after the account and post, in Downloads/Grab.
+>
+> **Private by design**
+> No account. No analytics. No ads. No servers of ours. Everything runs in your browser; files go straight from the site to your Downloads folder. [Privacy policy: https://YOUR-SITE/privacy]
+>
+> **Supported sites for the on-page button and links:** TikTok, Instagram, X and LinkedIn. The icon and side panel also work on other pages (click the icon first).
+>
+> Please only download content you own or have permission to use, and respect each site's terms.
+
+- **Category:** Productivity
+- **Language:** English
+
+## Single purpose (the store asks for this)
+> Lets the user preview and save images and videos from the web pages they visit.
+
+## Permission justifications (paste each into its box)
+| Permission | Justification |
+|---|---|
+| `downloads` | Saves the image or video the user chooses to their Downloads folder. |
+| `activeTab` | Reads the media on the page the user clicked the toolbar icon, or pressed the shortcut, on. |
+| `scripting` | Injects the small script that finds the media on the current page when the user asks. |
+| `storage` | Remembers one setting: whether the on-page Download button is shown. |
+| `sidePanel` | Shows the optional list of all images and videos on the page. |
+| `offscreen` | Fetches the chosen file in a hidden page so it can be saved with the headers the media server expects. |
+| `declarativeNetRequestWithHostAccess` | Adds a Referer header to the extension's own file requests to the supported sites' media servers; without it those servers refuse the download. Applies only to requests made by the extension, not to the user's browsing. |
+| Host access: instagram.com, tiktok.com, x.com, twitter.com, linkedin.com | Runs the on-page Download button and reads the media details those pages load, to find the original file. |
+| Host access: the sites' media servers (cdninstagram.com, fbcdn.net, tiktokcdn*.com, tiktokv.*, byteoversea.com, ibyteimg.com, muscdn.com, twimg.com, licdn.com) | Downloads the media file the user chose from the server that hosts it. |
+| Remote code | **No** – all code is in the package. |
+
+## Privacy tab answers
+- Data collected: **none** of the listed categories (the extension does not collect or transmit user data).
+- Tick all three certifications: no selling data; no using/transferring data for unrelated purposes; no using it to judge creditworthiness.
+- Privacy policy URL: host `store/PRIVACY.html` somewhere public (see PUBLISHING.md) and paste that address. Fill in your contact email first.
+
+## Images (already made – in `store/assets/png/`)
+| Asset | File | Size |
+|---|---|---|
+| Screenshot 1 – preview, then save | `01-preview-then-save.png` | 1280×800 |
+| Screenshot 2 – one click on the video | `02-one-click-on-the-video.png` | 1280×800 |
+| Screenshot 3 – paste a link | `03-paste-a-link.png` | 1280×800 |
+| Screenshot 4 – every image and video, listed | `04-everything-on-the-page.png` | 1280×800 |
+| Screenshot 5 – private by design | `05-private-by-design.png` | 1280×800 |
+| Small promo tile | `promo-tile-small-440x280.png` | 440×280 |
+| Marquee (optional) | `promo-marquee-1400x560.png` | 1400×560 |
+| Icon | `icons/128.png` | 128×128 – a simple placeholder; a nicer one will look more trustworthy |
+
+Upload the screenshots in that order. They use the real store popup and side panel, on a made-up site ("Moments") with
+artwork generated by the script, so no one else's posts, faces or logos appear. They contain no brand names.
+Regenerate any time (after changing the UI or the name): `python3 store/build.py && python3 store/assets/make.py`.
+If you'd rather show real screenshots, the store wants 1280×800 (or 640×400) with square corners.
+
+## Honest risks (read before you pay the fee)
+- **Review can say no.** Extensions that save content from social platforms are looked at closely under the store's policies and those platforms' terms. A rejection comes with a reason, and you can fix and resubmit.
+- The TikTok option saves the clean video file TikTok itself serves to the page. The store build does not advertise that, but it does it. If a reviewer asks, don't deny it.
+- Broad "all sites" access was removed for exactly this reason, but a first review of any download tool can take from a few days to a few weeks.
+- This is guidance, not legal advice.
