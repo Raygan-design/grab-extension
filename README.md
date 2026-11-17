@@ -20,8 +20,8 @@ It shows the video you're watching with one **Download** button (plus size, reso
 
 **Paste a link** – copied a link in another app (WhatsApp, the TikTok app, etc.)? Open the Grab popup:
 the link is already filled in from your clipboard – press **Get**, check the preview, then **Download**.
-Works with TikTok, Instagram, X and LinkedIn post links. Grab opens the post in a minimized window
-(signed in as you), finds the video, and closes it again – it takes a few seconds.
+Works with TikTok, Instagram, X and LinkedIn post links. X posts are read instantly from X's public embed data. For the other sites Grab opens the post in a quiet
+background tab (signed in as you), finds the video, and closes the tab – it takes a few seconds.
 
 **YouTube** – needs a one-time setup (see below). On any YouTube page, hover a video thumbnail (or the player) and press
 **Download** – the popup opens for that video. You can also open a video and click the Grab icon, or paste a

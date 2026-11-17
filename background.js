@@ -1,3 +1,4 @@
+importScripts('extract.js'); // reads media out of post data (also used for pasted links)
 importScripts('ytcommon.js', 'youtube.js'); // YouTube support (needs the Grab helper app) @strip-line:youtube
 
 // Grab – background service worker.
@@ -54,12 +55,33 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 // ---------- pasted links ----------
-// Opens the link in a minimized window (signed in as you, so private-to-you posts work too),
-// lets Grab's page scripts find the media, then closes the window.
+// X posts are read from X's public embed data – no page needed.
+// Everything else opens in a quiet background tab (same window, never focused, so the popup stays open;
+// signed in as you, so posts only you can see work too), lets Grab's page scripts find the media, then
+// closes the tab. The result is also kept for 2 minutes in case the popup was closed meanwhile.
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function resolveLink(raw) {
+  const result = await lookupLink(raw);
+  if (result.ok) {
+    chrome.storage.session.set({ linkResult: { url: raw, items: result.items, site: result.site, at: Date.now() } }).catch(() => {});
+  }
+  return result;
+}
+
+async function readXPost(url) {
+  const id = (url.pathname.match(/\/status\/(\d+)/) || [])[1];
+  if (!id) return null;
+  const token = ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '');
+  const res = await fetch(`https://cdn.syndication.twimg.com/tweet-result?id=${id}&lang=en&token=${token}`);
+  if (!res.ok) return null;
+  const items = GrabExtract.walk(await res.json()).filter((i) => i.postCode === id);
+  items.sort((a, b) => (b.type === 'video') - (a.type === 'video')); // the video first
+  return items;
+}
+
+async function lookupLink(raw) {
   let url;
   try {
     url = new URL(raw.trim().match(/https?:\/\/\S+/)?.[0] || raw.trim());
@@ -79,8 +101,16 @@ async function resolveLink(raw) {
     return { ok: false, error: "Grab reads links from TikTok, Instagram, X and LinkedIn. For another site, open the page and click the Grab icon." };
   }
 
-  const win = await chrome.windows.create({ url: url.href, focused: false, state: 'minimized' });
-  const tabId = win.tabs?.[0]?.id;
+  if (/(^|\.)(x|twitter)\.com$/.test(url.hostname)) {
+    try {
+      const items = await readXPost(url);
+      if (items?.length) return { ok: true, items, site: 'x' };
+    } catch {}
+    // not public (or the embed service changed): fall through and read the page itself
+  }
+
+  const tab0 = await chrome.tabs.create({ url: url.href, active: false });
+  const tabId = tab0.id;
   const started = Date.now();
   try {
     while (Date.now() - started < 30000) {
@@ -97,7 +127,7 @@ async function resolveLink(raw) {
       error: "Couldn't find a video or photo at that link. Check it's a link to a single post, and that you're signed in to that site in Chrome.",
     };
   } finally {
-    chrome.windows.remove(win.id).catch(() => {});
+    chrome.tabs.remove(tabId).catch(() => {});
   }
 }
 

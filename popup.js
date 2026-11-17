@@ -44,7 +44,7 @@ async function getLink(e) {
   $('#clipHint').hidden = true; // @strip-line:clipboard
   if (isYouTubeVideoUrl(value)) return openYouTube(value); // @strip-line:youtube
   $('#go').disabled = true;
-  $('#loading').textContent = 'Opening the link and finding the video… (takes a few seconds)';
+  $('#loading').textContent = 'Reading the link… (a tab may open in the background for a few seconds)';
   show('#loading');
   $('#done').hidden = true;
   const r = await chrome.runtime.sendMessage({ type: 'resolve-link', url: value }).catch((err) => ({ ok: false, error: String(err) }));
@@ -53,6 +53,7 @@ async function getLink(e) {
   items = r.items;
   fromLink = true;
   render();
+  chrome.storage.session.remove('linkResult').catch(() => {});
 }
 let fromLink = false;
 $('#linkForm').addEventListener('submit', getLink);
@@ -284,6 +285,17 @@ async function start() {
     }
   } catch {}
   // @strip-end:youtube
+  // a link lookup that finished after the popup was closed
+  try {
+    const { linkResult } = await chrome.storage.session.get('linkResult');
+    if (linkResult && Date.now() - linkResult.at < 120000) {
+      await chrome.storage.session.remove('linkResult');
+      items = linkResult.items;
+      fromLink = true;
+      $('#link').value = linkResult.url;
+      return render();
+    }
+  } catch {}
   await load();
   await prefillFromClipboard(); // @strip-line:clipboard
 }
