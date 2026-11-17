@@ -6,3 +6,6 @@ store/assets/work/
 .DS_Store
 __pycache__/
 *.pyc
+
+# generated upload pack
+store/submit/

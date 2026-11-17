@@ -24,7 +24,7 @@ Working name: **Grab Media Saver** (change with `python3 store/build.py --name "
 > Files are saved in their original quality, named after the account and post, in Downloads/Grab.
 >
 > **Private by design**
-> No account. No analytics. No ads. No servers of ours. Everything runs in your browser; files go straight from the site to your Downloads folder. [Privacy policy: https://YOUR-SITE/privacy]
+> No account. No analytics. No ads. No servers of ours. Everything runs in your browser; files go straight from the site to your Downloads folder. Privacy policy: https://raygan-design.github.io/grab-privacy/
 >
 > **Supported sites for the on-page button and links:** TikTok, Instagram, X and LinkedIn. The icon and side panel also work on other pages (click the icon first).
 >
