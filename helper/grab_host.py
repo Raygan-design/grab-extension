@@ -15,11 +15,14 @@ import sys
 import threading
 from urllib.parse import urlparse
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 HOME = os.path.expanduser("~")
-OUT_DIR = os.environ.get("GRAB_OUT_DIR") or os.path.join(HOME, "Downloads", "Grab", "youtube")
+OUT_BASE = os.environ.get("GRAB_OUT_DIR") or os.path.join(HOME, "Downloads", "Grab")  # one sub-folder per site
 TOOL_DIRS = [os.path.join(HOME, ".grab", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
-YT_HOST = re.compile(r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$")
+SITES = {  # links the helper may read -> folder name / label
+    "youtube": (re.compile(r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$"), "YouTube"),
+    "tiktok": (re.compile(r"(^|\.)tiktok\.com$"), "TikTok"),
+}
 
 _out_lock = threading.Lock()
 _procs = {}  # job id -> subprocess
@@ -74,9 +77,20 @@ def check_url(url):
         u = urlparse(url)
     except Exception:
         raise HelperError("That isn't a valid link.")
-    if u.scheme not in ("http", "https") or not YT_HOST.search(u.hostname or ""):
-        raise HelperError("That isn't a YouTube link.")
+    if u.scheme not in ("http", "https") or not site_of(url):
+        raise HelperError("That isn't a YouTube or TikTok link.")
     return url
+
+
+def site_of(url):
+    try:
+        host = urlparse(url).hostname or ""
+    except Exception:
+        return None
+    for name, (rx, _label) in SITES.items():
+        if rx.search(host):
+            return name
+    return None
 
 
 def friendly_error(stderr):
@@ -170,7 +184,8 @@ def build_options(d):
         v = max([f for f in progressive if f["height"] <= 1080] or progressive, key=vkey)
         edit = {
             "id": "edit", "kind": "video", "label": "Best for editing",
-            "detail": "%dp · MP4" % v["height"], "height": v["height"],
+            "detail": ("%dp · MP4" % v["height"]) if (v.get("width") or 1) >= v["height"] else "%dx%d · MP4" % (v.get("width") or 0, v["height"]),
+            "height": v["height"],
             "format": v["format_id"], "size": fsize(v, dur),
         }
     if edit:
@@ -220,7 +235,7 @@ def get_info(url):
     return {
         "videoId": d.get("id"), "title": d.get("title") or "YouTube video",
         "uploader": d.get("uploader") or d.get("channel") or "", "duration": d.get("duration") or 0,
-        "thumbnail": thumb, "options": options,
+        "thumbnail": thumb, "options": options, "site": SITES[site_of(url)][1],
     }
 
 
@@ -233,14 +248,14 @@ def num(x):
         return 0.0
 
 
-def cleanup_partial(video_id):
-    if not video_id or not os.path.isdir(OUT_DIR):
+def cleanup_partial(video_id, out_dir):
+    if not video_id or not os.path.isdir(out_dir):
         return
     tag = "[%s]" % video_id
-    for name in os.listdir(OUT_DIR):
+    for name in os.listdir(out_dir):
         if tag in name and (name.endswith((".part", ".ytdl")) or re.search(r"\.f\d+\.\w+(\.part)?$", name)):
             try:
-                os.remove(os.path.join(OUT_DIR, name))
+                os.remove(os.path.join(out_dir, name))
             except OSError:
                 pass
 
@@ -257,7 +272,11 @@ def download(job):
         raise HelperError("yt-dlp isn't installed. Run the Grab helper installer again.", "missing")
     if not ff:
         raise HelperError("ffmpeg isn't installed. Run the Grab helper installer again.", "missing")
-    os.makedirs(OUT_DIR, exist_ok=True)
+    site = site_of(url)
+    out_dir = os.path.join(OUT_BASE, site)
+    os.makedirs(out_dir, exist_ok=True)
+    # TikTok titles are long captions: name those files after the account and video instead
+    template = "%(uploader)s_%(id)s.%(ext)s" if site == "tiktok" else "%(title).150B [%(id)s].%(ext)s"
 
     cmd = [
         yt, "--no-playlist", "--no-warnings", "--no-simulate", "--newline", "--progress", "--no-mtime",
@@ -265,7 +284,7 @@ def download(job):
         "download:GRABP|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.filename)s",
         "--print", "after_move:GRABF|%(filepath)s",
         "--ffmpeg-location", os.path.dirname(ff), "-N", "4",
-        "-f", fmt, "-o", os.path.join(OUT_DIR, "%(title).150B [%(id)s].%(ext)s"),
+        "-f", fmt, "-o", os.path.join(out_dir, template),
     ]
     if kind == "audio":
         cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0"]
@@ -316,7 +335,7 @@ def download(job):
 
     if jid in _cancelled:
         _cancelled.discard(jid)
-        cleanup_partial(job.get("videoId"))
+        cleanup_partial(job.get("videoId"), out_dir)
         send({"id": jid, "type": "cancelled"})
         return
     if code != 0 or not final_path or not os.path.exists(final_path):
@@ -354,7 +373,7 @@ def update_engine():
 
 def reveal(path):
     real = os.path.realpath(path or "")
-    if not real.startswith(os.path.realpath(OUT_DIR) + os.sep) or not os.path.exists(real):
+    if not real.startswith(os.path.realpath(OUT_BASE) + os.sep) or not os.path.exists(real):
         raise HelperError("That file isn't in your Grab folder any more.")
     subprocess.run(["open", "-R", real])
 
@@ -367,7 +386,7 @@ def handle(msg):
             version = ""
             if yt:
                 version = subprocess.run([yt, "--version"], capture_output=True, env=tool_env()).stdout.decode().strip()
-            send({"id": mid, "type": "pong", "helper": VERSION, "ytdlp": version, "ffmpeg": bool(ff), "outDir": OUT_DIR})
+            send({"id": mid, "type": "pong", "helper": VERSION, "ytdlp": version, "ffmpeg": bool(ff), "outDir": OUT_BASE})
         elif mtype == "info":
             send({"id": mid, "type": "info", "info": get_info(msg.get("url", ""))})
         elif mtype == "download":

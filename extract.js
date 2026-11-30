@@ -41,6 +41,11 @@
     }
 
     let img = null;
+    const variants = [
+      ...(o.image_versions2?.candidates || []).map((c) => c.url),
+      ...(o.display_resources || []).map((r) => r.src),
+      o.display_url,
+    ].filter(Boolean);
     const cands = o.image_versions2?.candidates;
     if (Array.isArray(cands) && cands.length) img = largest(cands);
     else if (Array.isArray(o.display_resources) && o.display_resources.length)
@@ -52,7 +57,7 @@
     else if (o.video_url) vid = { url: o.video_url, width: o.dimensions?.width, height: o.dimensions?.height };
 
     const base = {
-      site: 'instagram', postCode: code, author, hq: true,
+      site: 'instagram', postCode: code, author, hq: true, variants,
       name: fileName('instagram', author, code || id, ctx.index),
     };
     if (vid?.url) {

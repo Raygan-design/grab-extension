@@ -44,10 +44,24 @@ async function getLink(e) {
   $('#clipHint').hidden = true; // @strip-line:clipboard
   if (isYouTubeVideoUrl(value)) return openYouTube(value); // @strip-line:youtube
   $('#go').disabled = true;
-  $('#loading').textContent = 'Reading the link… (a tab may open in the background for a few seconds)';
+  $('#loading').textContent = 'Reading the link…';
   show('#loading');
   $('#done').hidden = true;
-  const r = await chrome.runtime.sendMessage({ type: 'resolve-link', url: value }).catch((err) => ({ ok: false, error: String(err) }));
+  const lookup = (allowTab) =>
+    chrome.runtime.sendMessage({ type: 'resolve-link', url: value, allowTab }).catch((err) => ({ ok: false, error: String(err) }));
+  let r = await lookup(false); // first without opening anything: an open page, Instagram's data, X's embed data
+  // @strip-start:youtube
+  if (!r?.ok && r?.code === 'needs-tab' && /tiktok\.com/i.test(value)) {
+    if (await openYouTube(value, { quiet: true })) { // TikTok: the helper app reads it, no tab needed
+      $('#go').disabled = false;
+      return;
+    }
+  }
+  // @strip-end:youtube
+  if (!r?.ok && r?.code === 'needs-tab') {
+    $('#loading').textContent = 'Opening the post in a background tab for a moment…';
+    r = await lookup(true); // last resort
+  }
   $('#go').disabled = false;
   if (!r?.ok) return none('Nothing found', r?.error || 'Something went wrong.');
   items = r.items;
@@ -120,13 +134,14 @@ function showSetup() {
   show('#setup');
 }
 
-async function openYouTube(url) {
+async function openYouTube(url, { quiet = false } = {}) {
   ytUrl = url;
   $('#all').disabled = false;
-  $('#loading').textContent = 'Reading the YouTube video…';
+  $('#loading').textContent = 'Reading the video…';
   show('#loading');
   const r = await send({ type: 'yt-info', url });
   if (!r?.ok) {
+    if (quiet) return false; // the caller has another way
     if (r?.code === 'setup') return showSetup();
     return none("Couldn't read this video", r?.error || 'Something went wrong.', r?.code === 'update' ? { label: 'Update the YouTube engine', run: updateEngine } : null);
   }
@@ -139,6 +154,7 @@ async function openYouTube(url) {
     ytJob = mine;
     showJob(mine);
   }
+  return true;
 }
 
 function renderYouTube() {
@@ -152,7 +168,7 @@ function renderYouTube() {
   }
   if (i.duration) p.insertAdjacentHTML('beforeend', `<span class="len">${clock(i.duration)}</span>`);
   $('#ytTitle').textContent = i.title;
-  $('#ytChips').innerHTML = i.uploader ? `<span class="chip">${i.uploader.replace(/[<>&]/g, '')}</span><span class="chip hq">YouTube</span>` : '';
+  $('#ytChips').innerHTML = i.uploader ? `<span class="chip">${i.uploader.replace(/[<>&]/g, '')}</span><span class="chip hq">${(i.site || 'YouTube').replace(/[<>&]/g, '')}</span>` : '';
 
   const box = $('#ytOpts');
   box.replaceChildren();
@@ -232,7 +248,7 @@ function showJob(job) {
       : job.status === 'finishing' ? 'Finishing – combining video and sound…'
       : `${job.percent || 0}% · downloading`;
   } else if (job.status === 'done') {
-    $('#ytDoneText').textContent = `Saved ✓ ${job.bytes ? '(' + mb(job.bytes) + ')' : ''} in Downloads/Grab/youtube`;
+    $('#ytDoneText').textContent = `Saved ✓ ${job.bytes ? '(' + mb(job.bytes) + ')' : ''} in Downloads/Grab/${(ytInfo?.site || 'YouTube').toLowerCase()}`;
     $('#ytShow').hidden = false;
     $('#ytDownload').hidden = false;
     $('#ytLabel').textContent = 'Download again';
@@ -399,11 +415,13 @@ $('#all').addEventListener('click', async () => {
 
 // settings
 $('#settingsBtn').addEventListener('click', () => ($('#settings').hidden = !$('#settings').hidden));
-chrome.storage.sync.get({ overlay: true }).then((s) => {
+chrome.storage.sync.get({ overlay: true, overlayImages: true }).then((s) => {
   $('#overlay').checked = s.overlay;
+  $('#overlayImages').checked = s.overlayImages; // @strip-line:allsites
 });
 chrome.storage.sync.remove('instant').catch(() => {}); // clear the old auto-download setting
 $('#overlay').addEventListener('change', (e) => chrome.storage.sync.set({ overlay: e.target.checked }));
+$('#overlayImages').addEventListener('change', (e) => chrome.storage.sync.set({ overlayImages: e.target.checked })); // @strip-line:allsites
 chrome.commands.getAll().then((cmds) => {
   const c = cmds.find((x) => x.name === 'download-current');
   $('#shortcut').textContent = c?.shortcut || 'not set';

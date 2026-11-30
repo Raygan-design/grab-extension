@@ -49,21 +49,23 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true; // async response
   }
   if (msg.type === 'resolve-link') {
-    resolveLink(String(msg.url || '')).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+    resolveLink(String(msg.url || ''), { allowTab: msg.allowTab !== false }).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
     return true;
   }
 });
 
 // ---------- pasted links ----------
-// X posts are read from X's public embed data – no page needed.
-// Everything else opens in a quiet background tab (same window, never focused, so the popup stays open;
-// signed in as you, so posts only you can see work too), lets Grab's page scripts find the media, then
-// closes the tab. The result is also kept for 2 minutes in case the popup was closed meanwhile.
+// Order of attempts – a new tab is the LAST resort and only if the caller allows it (allowTab):
+//   1. the post is already open in a tab  -> read it from there
+//   2. X posts                            -> X's public embed data
+//   3. Instagram posts                    -> Instagram's own post data, through any open Instagram tab (your login)
+//   4. otherwise                          -> a quiet background tab (same window, never focused), closed afterwards
+// The result is also kept for 2 minutes in case the popup was closed meanwhile.
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function resolveLink(raw) {
-  const result = await lookupLink(raw);
+async function resolveLink(raw, opts = {}) {
+  const result = await lookupLink(raw, opts);
   if (result.ok) {
     chrome.storage.session.set({ linkResult: { url: raw, items: result.items, site: result.site, at: Date.now() } }).catch(() => {});
   }
@@ -81,7 +83,38 @@ async function readXPost(url) {
   return items;
 }
 
-async function lookupLink(raw) {
+// A short id for the post a link points at, so "is this post already open?" can be answered
+function postKey(url) {
+  const h = url.hostname, p = url.pathname;
+  let m;
+  if (/(^|\.)instagram\.com$/.test(h)) return (m = p.match(/\/(?:p|reels?|tv)\/([\w-]+)/)) && 'ig:' + m[1];
+  if (/(^|\.)tiktok\.com$/.test(h)) return (m = p.match(/\/(?:video|photo)\/(\d+)/)) && 'tt:' + m[1];
+  if (/(^|\.)(x|twitter)\.com$/.test(h)) return (m = p.match(/\/status\/(\d+)/)) && 'x:' + m[1];
+  if (/(^|\.)linkedin\.com$/.test(h)) return (m = url.href.match(/activity[-:](\d{10,})/)) && 'li:' + m[1];
+  return null;
+}
+
+const SUPPORTED_PAGES = ['*://*.instagram.com/*', '*://*.tiktok.com/*', '*://*.x.com/*', '*://*.twitter.com/*', '*://*.linkedin.com/*'];
+
+// Instagram's own data for a post (all slides, video, full size), asked from here when no Instagram tab can do it
+async function readInstagramPost(code) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  let n = 0n;
+  for (const c of code) {
+    const i = A.indexOf(c);
+    if (i < 0) return [];
+    n = n * 64n + BigInt(i);
+  }
+  const res = await fetch(`https://www.instagram.com/api/v1/media/${n}/info/`, {
+    credentials: 'include',
+    headers: { 'x-ig-app-id': '936619743392459' },
+  });
+  if (!res.ok) return [];
+  return GrabExtract.walk(await res.json()).filter((i) => i.postCode === code);
+}
+
+async function lookupLink(raw, opts = {}) {
+  const allowTab = opts.allowTab !== false;
   let url;
   try {
     url = new URL(raw.trim().match(/https?:\/\/\S+/)?.[0] || raw.trim());
@@ -101,12 +134,46 @@ async function lookupLink(raw) {
     return { ok: false, error: "Grab reads links from TikTok, Instagram, X and LinkedIn. For another site, open the page and click the Grab icon." };
   }
 
+  const key = postKey(url);
+
+  // 1) the post is already open in a tab: read it from there – nothing new opens
+  if (key) {
+    const open = (await chrome.tabs.query({ url: SUPPORTED_PAGES }).catch(() => [])).find((t) => {
+      try { return postKey(new URL(t.url)) === key; } catch { return false; }
+    });
+    if (open) {
+      for (let i = 0; i < 6; i++) {
+        const res = await chrome.tabs.sendMessage(open.id, { type: 'link-items' }, { frameId: 0 }).catch(() => null);
+        if (res?.items?.length) return { ok: true, items: res.items, site: res.site };
+        await sleep(700);
+      }
+    }
+  }
+
   if (/(^|\.)(x|twitter)\.com$/.test(url.hostname)) {
     try {
       const items = await readXPost(url);
       if (items?.length) return { ok: true, items, site: 'x' };
     } catch {}
     // not public (or the embed service changed): fall through and read the page itself
+  }
+
+  // 3) Instagram: ask Instagram for the post – through an open Instagram tab (it has your login), else from here
+  if (/(^|\.)instagram\.com$/.test(url.hostname) && key) {
+    const code = key.slice(3);
+    const tabs = await chrome.tabs.query({ url: '*://*.instagram.com/*' }).catch(() => []);
+    for (const t of tabs.slice(0, 3)) {
+      const res = await chrome.tabs.sendMessage(t.id, { type: 'ig-post', code }, { frameId: 0 }).catch(() => null);
+      if (res?.items?.length) return { ok: true, items: res.items, site: 'instagram' };
+    }
+    try {
+      const items = await readInstagramPost(code);
+      if (items.length) return { ok: true, items, site: 'instagram' };
+    } catch {}
+  }
+
+  if (!allowTab) {
+    return { ok: false, code: 'needs-tab', error: 'This link has to be opened in a background tab to be read.' };
   }
 
   const tab0 = await chrome.tabs.create({ url: url.href, active: false });

@@ -3,7 +3,7 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv7FNB0GNUSbE3tQKSHsQ1YBV55UM0zFl4oLY40C0aMO0+q35vcvKyxVMPxXHCuEuvxSqLwwvbuSqiPrNfmgA89EWEwL6d4iynz8Ha/OkOjXG3r+5nGRNKnfBZAptdTzIU3nPrtFKydvfIix3U/Zg+8sdhiYK3mnsgtb6Aghm2DLp7VS74KyISh5ot/p1MI9Sg8aRiOiqVSZDHXDPvgoiKJCRkgLZznAgSt4rX1kR/nYGhAsQUKV1/FqZEcyu/YKahFI9Nt2k2GkvHVxWGuFAagcOslrr3s3Kdfzdotz7dvDZxopzZsJJmkLEIzz+S9YoNRnUZHxI9Xxibey10g1dnwIDAQAB",
   "name": "Grab – Media Downloader",
   "short_name": "Grab",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Download images and videos from any page in full quality. Instagram, TikTok, X, LinkedIn and YouTube (with the Grab helper) – TikTok saves without the watermark.",
   "minimum_chrome_version": "116",
   "permissions": [

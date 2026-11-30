@@ -7,6 +7,7 @@
 Differences from your own (full) version:
   * no YouTube / helper app / native messaging      (code tagged  @strip-*:youtube)
   * no clipboard reading                            (code tagged  @strip-*:clipboard)
+  * no "pictures on every website" setting          (code tagged  @strip-*:allsites)
   * no fixed extension "key" (the store assigns the ID)
   * narrower permissions: no <all_urls>, no "tabs"; uses "activeTab" + the supported sites only
   * store-safe name and description
@@ -28,7 +29,7 @@ ROOT = os.path.dirname(HERE)
 DIST = os.path.join(HERE, "dist")
 OUT = os.path.join(DIST, "grab-store")
 
-STRIP = {"youtube", "clipboard"}
+STRIP = {"youtube", "clipboard", "allsites"}
 FILES = [
     "background.js", "content.js", "extract.js", "hook.js", "offscreen.html", "offscreen.js",
     "panel.html", "panel.css", "panel.js", "popup.html", "popup.css", "popup.js",

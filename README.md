@@ -20,8 +20,9 @@ It shows the video you're watching with one **Download** button (plus size, reso
 
 **Paste a link** – copied a link in another app (WhatsApp, the TikTok app, etc.)? Open the Grab popup:
 the link is already filled in from your clipboard – press **Get**, check the preview, then **Download**.
-Works with TikTok, Instagram, X and LinkedIn post links. X posts are read instantly from X's public embed data. For the other sites Grab opens the post in a quiet
-background tab (signed in as you), finds the video, and closes the tab – it takes a few seconds.
+Works with TikTok, Instagram, X and LinkedIn post links. Grab never opens a tab if it can avoid it. In order: a tab where that post is already open; X's public embed data (X);
+Instagram's own post data through an open Instagram tab (your login); your helper app (TikTok). Only if none of that
+works does it open the post in a quiet background tab, read it, and close it again.
 
 **YouTube** – needs a one-time setup (see below). On any YouTube page, hover a video thumbnail (or the player) and press
 **Download** – the popup opens for that video. You can also open a video and click the Grab icon, or paste a
@@ -36,6 +37,12 @@ Change it at `chrome://extensions/shortcuts`.
 **Everything on a page** – in the popup, click *Grab everything on this page*. The side panel lists every image and video on the page with
 format, dimensions and file size. Filter by type or size, click cards to select, then **Download selected**,
 or use the ⬇ on a single card. It updates by itself as you scroll Instagram/TikTok.
+
+**Pictures and videos, fast** – on Instagram, Grab reads the page's data as soon as it loads and, the moment you point at
+a picture, asks Instagram for that post's original files (every slide of a carousel, the video at full size), so the
+Download button is instant and always saves the full-size file. The popup shows the picture you were last pointing at.
+On every other website the button also appears on large pictures (turn that off in ⚙ → "…also on pictures on other
+websites"); it picks the full-size file behind a thumbnail link, the biggest `srcset` entry, or the real lazy-loaded image.
 
 **Download button on the page** – on Instagram, TikTok, X and LinkedIn, hover a video or photo and click **Download**.
 It opens the Save dialog so you choose the folder.

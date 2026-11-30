@@ -21,13 +21,22 @@
 
   // ---------- media found by the page hook ----------
   const hooked = new Map(); // key -> item, in arrival order
+  const byPath = new Map(); // file path (any size of a picture) -> the best item for it
   let notifyTimer = 0;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function indexItem(it) {
+    for (const u of [it.url, it.poster, ...(it.variants || [])]) {
+      if (u && !/^(blob|data):/.test(u)) byPath.set(normKey(u), it);
+    }
+  }
 
   function addHooked(items, notify = true) {
     let added = 0;
     for (const it of items || []) {
       if (it && it.key && it.url && !hooked.has(it.key)) {
         hooked.set(it.key, it);
+        indexItem(it);
         added++;
       }
     }
@@ -44,19 +53,27 @@
   });
   if (SITE !== 'web') window.postMessage({ __grab: 'hello' }, '*');
 
-  // Data the site embedded in the HTML on first load
-  function embedded() {
+  // Data the site embedded in the HTML. Each <script> is read once (remembered), so asking again is free.
+  const seenScripts = new WeakSet();
+  function ensureEmbedded() {
     const sel =
       SITE === 'instagram' ? 'script[type="application/json"]'
       : SITE === 'tiktok' ? 'script#__UNIVERSAL_DATA_FOR_REHYDRATION__, script#SIGI_STATE, script#__NEXT_DATA__'
       : null;
-    if (!sel) return [];
-    const out = [];
-    for (const s of document.querySelectorAll(sel)) {
-      const t = s.textContent;
-      if (t && t.length > 100) try { out.push(...GrabExtract.fromText(t)); } catch {}
+    if (!sel || document.readyState === 'loading') return; // still streaming in: don't read half a script
+    const fresh = [];
+    for (const sc of document.querySelectorAll(sel)) {
+      if (seenScripts.has(sc)) continue;
+      seenScripts.add(sc);
+      const t = sc.textContent;
+      if (t && t.length > 100) try { fresh.push(...GrabExtract.fromText(t)); } catch {}
     }
-    return out;
+    if (fresh.length) addHooked(fresh, false);
+  }
+  if (SITE === 'instagram' || SITE === 'tiktok') {
+    // have the page's data ready before you ever point at anything
+    document.addEventListener('DOMContentLoaded', ensureEmbedded);
+    window.addEventListener('load', ensureEmbedded);
   }
 
   // ---------- generic page scan ----------
@@ -130,8 +147,89 @@
     }
   }
 
+  // ---------- Instagram: ask Instagram for a post's original files ----------
+  // The page only knows what it has loaded so far; this asks for the whole post (every carousel slide,
+  // the video, full size) using your own login, about half a second per post, remembered afterwards.
+  const IG_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const IG_APP_ID = '936619743392459';
+  const igPosts = new Map(); // post code -> { promise, at, ok, cool }
+
+  function igPk(code) {
+    let n = 0n;
+    for (const c of code) {
+      const i = IG_ALPHABET.indexOf(c);
+      if (i < 0) return '';
+      n = n * 64n + BigInt(i);
+    }
+    return n.toString();
+  }
+
+  function igPost(code) {
+    const have = igPosts.get(code);
+    if (have && (have.ok || Date.now() - have.at < have.cool)) return have.promise;
+    const entry = { at: Date.now(), ok: false, cool: 60000 };
+    entry.promise = (async () => {
+      const pk = igPk(code);
+      if (!pk) return [];
+      const res = await fetch(`/api/v1/media/${pk}/info/`, { credentials: 'include', headers: { 'x-ig-app-id': IG_APP_ID } });
+      if (res.status === 429) entry.cool = 5 * 60000; // asked too much: back off
+      if (!res.ok) return [];
+      const items = GrabExtract.walk(await res.json()).filter((i) => i.postCode === code);
+      if (items.length) {
+        entry.ok = true;
+        addHooked(items, false);
+      }
+      return items;
+    })().catch(() => []);
+    igPosts.set(code, entry);
+    return entry.promise;
+  }
+
+  const prefetched = new WeakSet();
+  // as soon as you point at a picture or video, start fetching its post so the click is instant
+  function prefetchFor(el) {
+    if (prefetched.has(el)) return;
+    prefetched.add(el);
+    setTimeout(() => {
+      if (target !== el) return; // you already moved on
+      ensureEmbedded();
+      const code = igCode(el);
+      if (!code) return;
+      if (el.tagName === 'IMG') {
+        if ([el.currentSrc, el.src].some((u) => u && byPath.has(normKey(u)))) return; // already known
+      } else if ([...hooked.values()].some((i) => i.postCode === code && i.type === 'video')) {
+        return;
+      }
+      igPost(code);
+    }, 90);
+  }
+
+  // the best picture address for an <img> on any site (full-size link, lazy-load attributes, biggest srcset entry)
+  function bestImageUrl(img) {
+    const link = img.closest('a[href]');
+    if (link && /\.(jpe?g|png|webp|avif|gif)(\?|#|$)/i.test(link.href) && !/\.svg/i.test(link.href)) return link.href;
+    // lazy-loading sites keep the real picture in a data- attribute while src is a placeholder
+    for (const attr of ['data-original', 'data-full', 'data-large', 'data-hires', 'data-zoom-src', 'data-full-url', 'data-src', 'data-lazy-src', 'data-lazy']) {
+      const v = img.getAttribute(attr);
+      if (v) {
+        const u = abs(v); // relative paths work too
+        if (/^https?:/.test(u)) return u;
+      }
+    }
+    const sets = [img.srcset, img.getAttribute('data-srcset')];
+    if (img.parentElement?.tagName === 'PICTURE') {
+      sets.push(...[...img.parentElement.querySelectorAll('source[srcset]')].map((x) => x.srcset));
+    }
+    let best = null;
+    for (const set of sets) {
+      const b = set && bestFromSrcset(set);
+      if (b && (!best || b.score > best.score)) best = b;
+    }
+    return abs(best?.url || img.currentSrc || img.src || img.getAttribute('data-src') || '');
+  }
+
   function scan() {
-    addHooked(embedded(), false);
+    ensureEmbedded();
     const list = [];
     const seen = new Set();
     const push = (it) => {
@@ -147,44 +245,51 @@
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    const fail = (e) => sendResponse({ ok: false, error: String(e) });
     if (msg?.type === 'current') {
-      try {
-        sendResponse({ ok: true, site: SITE, title: document.title, items: current() });
-      } catch (e) {
-        sendResponse({ ok: false, error: String(e) });
-      }
-      return;
+      currentAsync().then((items) => sendResponse({ ok: true, site: SITE, title: document.title, items }), fail);
+      return true;
     }
     if (msg?.type === 'toast') return toast(msg.text);
     if (msg?.type === 'link-items') {
-      try {
-        sendResponse({ ok: true, site: SITE, ...linkItems() });
-      } catch (e) {
-        sendResponse({ ok: false, error: String(e) });
-      }
-      return;
+      linkItems().then((r) => sendResponse({ ok: true, site: SITE, ...r }), fail);
+      return true;
+    }
+    if (msg?.type === 'ig-post') {
+      // the background asks an open Instagram tab to fetch a post (this page has your login)
+      if (SITE !== 'instagram') return sendResponse({ ok: false });
+      igPost(String(msg.code || '')).then((items) => sendResponse({ ok: true, site: SITE, items }), fail);
+      return true;
     }
     if (msg?.type !== 'scan') return;
-    try {
+    (async () => {
       let onScreen = [];
-      try { onScreen = current().map((i) => i.url); } catch {}
+      try {
+        const cur = await Promise.race([currentAsync(), sleep(800).then(() => [])]);
+        onScreen = cur.map((i) => i.url);
+      } catch {}
       sendResponse({ ok: true, site: SITE, url: location.href, title: document.title, items: scan(), onScreen });
-    } catch (e) {
-      sendResponse({ ok: false, error: String(e) });
-    }
+    })().catch(fail);
+    return true;
   });
 
   // ---------- on-page Download button ----------
   let overlayOn = true;
-  chrome.storage.sync.get({ overlay: true }).then((s) => (overlayOn = s.overlay), () => {});
+  let overlayImages = true; // also show the button on pictures on other websites
+  chrome.storage.sync.get({ overlay: true, overlayImages: true }).then((s) => {
+    overlayOn = s.overlay;
+    overlayImages = s.overlayImages;
+  }, () => {});
   chrome.storage.onChanged.addListener((c) => {
     if (c.overlay) {
       overlayOn = c.overlay.newValue;
       if (!overlayOn) hide();
     }
+    if (c.overlayImages) overlayImages = c.overlayImages.newValue;
   });
 
   let hostEl, btn, label, toastEl, target = null, raf = 0, hideTimer = 0, toastTimer = 0;
+  let lastShown = null; // the picture/video you last pointed at – the popup shows this one
 
   function ui() {
     if (hostEl) return;
@@ -249,7 +354,7 @@
 
   function eligible(el) {
     if (el.tagName === 'VIDEO') return SITE !== 'web' || !!directSrc(el);
-    return SITE !== 'web'; // images only on Instagram/TikTok – the panel covers images elsewhere
+    return SITE !== 'web' || overlayImages; // pictures on every site (can be turned off in the popup settings)
   }
 
   // The part of an element you can actually see: clipped by the window and by any parent
@@ -327,7 +432,8 @@
     let best = null;
     for (const el of document.querySelectorAll('video, img')) {
       const raw = el.getBoundingClientRect();
-      if (raw.width < 160 || raw.height < 160) continue;
+      const min = SITE === 'web' && el.tagName === 'IMG' ? 200 : 160; // ordinary websites: skip small icons/thumbnails
+      if (raw.width < min || raw.height < min) continue;
       if (x < raw.left || x > raw.right || y < raw.top || y > raw.bottom) continue;
       if (!eligible(el)) continue;
       const r = shownRect(el);
@@ -350,6 +456,8 @@
     if (!r) return hide();
     ui();
     target = el;
+    lastShown = { el, at: Date.now() };
+    if (SITE === 'instagram') prefetchFor(el);
     btn.style.top = Math.max(8, r.top + 12) + 'px';
     // @strip-start:youtube
     if (SITE === 'youtube') {
@@ -390,7 +498,9 @@
   document.addEventListener('scroll', () => target && show(target), { capture: true, passive: true });
 
   function igCode(el) {
-    const a = el.closest('article')?.querySelector('a[href*="/p/"], a[href*="/reel/"]');
+    // grid tile / media inside a link, else the post's own link in its <article>, else the page address
+    const a = el.closest('a[href*="/p/"], a[href*="/reel/"], a[href*="/reels/"], a[href*="/tv/"]')
+      || el.closest('article')?.querySelector('a[href*="/p/"], a[href*="/reel/"], a[href*="/reels/"]');
     const src = a?.getAttribute('href') || location.pathname;
     return (src.match(/\/(?:p|reels?|tv)\/([\w-]+)/) || [])[1] || '';
   }
@@ -442,34 +552,54 @@
     return m.length ? m : items;
   }
 
+  async function resolveIg(el) {
+    ensureEmbedded();
+    const code = igCode(el);
+    const name = (c) => GrabExtract.fileName('instagram', '', c || 'media');
+    const all = () => [...hooked.values()];
+    if (el.tagName === 'IMG') {
+      const shown = [el.currentSrc, el.src, el.srcset && bestFromSrcset(el.srcset)?.url].filter(Boolean);
+      const find = () => {
+        for (const u of shown) {
+          const hit = byPath.get(normKey(u));
+          if (hit) return hit;
+        }
+        return null;
+      };
+      let hit = find();
+      if (!hit && code) {
+        await Promise.race([igPost(code), sleep(2500)]); // ask Instagram for the post, briefly
+        hit = find();
+      }
+      if (hit) return [hit];
+      return [{ type: 'image', url: bestImageUrl(el), site: 'instagram', name: name(code) }]; // what the page shows
+    }
+    let vids = all().filter((i) => i.type === 'video' && i.postCode === code);
+    if (!vids.length && code) {
+      await Promise.race([igPost(code), sleep(2500)]);
+      vids = all().filter((i) => i.type === 'video' && i.postCode === code);
+    }
+    if (vids.length > 1 && Number.isFinite(el.duration)) {
+      // carousel with several videos: pick the one whose length matches the player
+      const byLen = vids.filter((i) => i.duration && Math.abs(i.duration - el.duration) < 0.6);
+      if (byLen.length === 1) return byLen;
+    }
+    if (vids.length) return vids;
+    const igVids = all().filter((i) => i.type === 'video');
+    const near = matchByHtml(el, igVids);
+    if (near.length) return near.length > 1 ? byDuration(el, near) : near;
+    const d = directSrc(el);
+    if (d) return [{ type: 'video', url: d, site: 'instagram', name: name(code) }];
+    // ads and posts without a link: the only loaded video with this player's length
+    const same = byDuration(el, igVids);
+    return same.length === 1 && same !== igVids ? same : [];
+  }
+
+  const resolveAsync = async (el) => (SITE === 'instagram' ? resolveIg(el) : resolve(el));
+
   function resolve(el) {
     const list = [...hooked.values()];
     const name = (code) => GrabExtract.fileName(SITE === 'web' ? WEB_FOLDER : SITE, '', code || 'media');
-
-    if (SITE === 'instagram') {
-      if (el.tagName === 'IMG') {
-        const url = (el.srcset && bestFromSrcset(el.srcset)?.url) || el.currentSrc || el.src;
-        const k = normKey(url);
-        const match = list.find((i) => normKey(i.url) === k || (i.poster && normKey(i.poster) === k));
-        return match ? [match] : [{ type: 'image', url, site: 'instagram', name: name(igCode(el)) }];
-      }
-      const code = igCode(el);
-      const vids = list.filter((i) => i.type === 'video' && i.postCode === code);
-      if (vids.length > 1 && Number.isFinite(el.duration)) {
-        // carousel with several videos: pick the one whose length matches the player
-        const byLen = vids.filter((i) => i.duration && Math.abs(i.duration - el.duration) < 0.6);
-        if (byLen.length === 1) return byLen;
-      }
-      if (vids.length) return vids;
-      const igVids = list.filter((i) => i.type === 'video');
-      const near = matchByHtml(el, igVids);
-      if (near.length) return near.length > 1 ? byDuration(el, near) : near;
-      const d = directSrc(el);
-      if (d) return [{ type: 'video', url: d, site: 'instagram', name: name(code) }];
-      // ads and posts without a link: the only loaded video with this player's length
-      const same = byDuration(el, igVids);
-      return same.length === 1 && same !== igVids ? same : [];
-    }
 
     if (SITE === 'tiktok') {
       let id = el.closest('[id^="xgwrapper-"]')?.id.split('-').pop();
@@ -534,9 +664,7 @@
       return url ? [{ type: 'image', url, site: SITE, name: name(postIdFrom(el)) }] : [];
     }
 
-    const d = el.tagName === 'VIDEO'
-      ? directSrc(el)
-      : (el.srcset && bestFromSrcset(el.srcset)?.url) || el.currentSrc || el.src;
+    const d = el.tagName === 'VIDEO' ? directSrc(el) : bestImageUrl(el);
     return d ? [{ type: el.tagName === 'VIDEO' ? 'video' : 'image', url: abs(d), site: WEB_FOLDER }] : [];
   }
 
@@ -549,9 +677,12 @@
     return '';
   }
 
-  function linkItems() {
-    addHooked(embedded(), false);
-    const all = [...hooked.values()];
+  async function linkItems() {
+    ensureEmbedded();
+    const matching = () => {
+      const id = linkPostId();
+      return id ? [...hooked.values()].filter((i) => String(i.postCode) === id) : [];
+    };
     let items = [];
     if (SITE === 'linkedin') {
       // LinkedIn only loads a video when it plays: start any players (muted)
@@ -559,10 +690,13 @@
         v.muted = true;
         v.play?.().catch(() => {});
       }
-      items = all.filter((i) => i.type === 'video');
+      items = [...hooked.values()].filter((i) => i.type === 'video');
     } else {
-      const id = linkPostId();
-      if (id) items = all.filter((i) => String(i.postCode) === id);
+      items = matching();
+      if (!items.length && SITE === 'instagram' && linkPostId()) {
+        await Promise.race([igPost(linkPostId()), sleep(4000)]);
+        items = matching();
+      }
     }
     // the page's own preview (og:video / og:image) – used only if nothing better turns up
     const meta = (sel) => document.querySelector(sel)?.content || '';
@@ -572,7 +706,7 @@
     const site = SITE === 'web' ? WEB_FOLDER : SITE;
     if (ogVideo && /^https?:/.test(ogVideo)) fallback.push({ key: 'og:v', type: 'video', url: ogVideo, site, poster: ogImage });
     else if (ogImage) fallback.push({ key: 'og:i', type: 'image', url: SITE === 'x' ? GrabExtract.xOrig(ogImage) : ogImage, site });
-    if (SITE === 'web' && !items.length) items = current();
+    if (SITE === 'web' && !items.length) items = await currentAsync();
     return { items, fallback };
   }
 
@@ -582,9 +716,23 @@
     return r ? r.width * r.height : 0;
   }
 
+  // cheap: the part of the box inside the window (ignores clipping by parents)
+  function windowArea(el) {
+    const r = el.getBoundingClientRect();
+    const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0);
+    const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+
   function currentElement() {
+    // 1) the picture or video you were just pointing at
+    if (lastShown && Date.now() - lastShown.at < 60000 && lastShown.el.isConnected && visibleArea(lastShown.el) > 120 * 120) {
+      return lastShown.el;
+    }
+    // 2) otherwise the biggest thing on screen: videos first, then pictures (cheap filter before the careful check)
     let best = null;
     for (const v of document.querySelectorAll('video')) {
+      if (windowArea(v) < 160 * 160) continue;
       const a = visibleArea(v);
       if (a < 160 * 160) continue;
       const playing = !v.paused && !v.ended && v.readyState > 2;
@@ -592,22 +740,26 @@
       if (!best || score > best.score) best = { el: v, score };
     }
     if (best) return best.el;
-    // no video on screen: the biggest visible photo
-    for (const img of document.images) {
+    const imgs = [...document.images]
+      .map((img) => ({ img, q: windowArea(img) }))
+      .filter((x) => x.q >= 200 * 200)
+      .sort((a, b) => b.q - a.q)
+      .slice(0, 8);
+    for (const { img } of imgs) {
       const a = visibleArea(img);
-      if (a < 200 * 200) continue;
-      if (!best || a > best.score) best = { el: img, score: a };
+      if (a >= 200 * 200 && (!best || a > best.score)) best = { el: img, score: a };
     }
     return best?.el || null;
   }
 
-  function current() {
+  async function currentAsync() {
     if (SITE === 'youtube') return []; // YouTube goes through the helper, never page images @strip-line:youtube
     const el = currentElement();
     if (!el) return [];
-    const items = resolve(el);
-    // fill in what the popup shows when the item came straight from the page
-    for (const it of items) {
+    const found = await resolveAsync(el);
+    // copies, with what the popup shows filled in when the item came straight from the page
+    return found.map((orig) => {
+      const it = { ...orig };
       it.key = it.key || 'c:' + it.url.slice(0, 600);
       it.site = it.site || (SITE === 'web' ? WEB_FOLDER : SITE);
       if (el.tagName === 'VIDEO') {
@@ -616,8 +768,8 @@
       } else if (!it.width && el.naturalWidth) {
         it.width = el.naturalWidth; it.height = el.naturalHeight;
       }
-    }
-    return items;
+      return it;
+    });
   }
 
   async function onClick(e) {
@@ -632,7 +784,15 @@
       return;
     }
     // @strip-end:youtube
-    const items = resolve(target).map((i) => ({ ...i, saveAs: true })); // opens the Save dialog
+    const el = target;
+    const wait = setTimeout(() => (label.textContent = 'Finding…'), 250); // only shown if it takes a moment
+    let items = [];
+    try {
+      items = (await resolveAsync(el)).map((i) => ({ ...i, saveAs: true })); // opens the Save dialog
+    } finally {
+      clearTimeout(wait);
+      label.textContent = 'Download';
+    }
     if (!items.length) {
       return toast(
         SITE === 'web'
