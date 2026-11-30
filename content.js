@@ -357,6 +357,29 @@
     return SITE !== 'web' || overlayImages; // pictures on every site (can be turned off in the popup settings)
   }
 
+  // A video's cover picture / first frame often sits on top of the player (before it plays, while it loads).
+  // Pointing at it must mean the video, never the still picture.
+  function coverVideo(img) {
+    const r = img.getBoundingClientRect();
+    if (r.width < 50 || r.height < 50) return null;
+    const area = r.width * r.height;
+    const src = img.currentSrc || img.src || '';
+    let best = null;
+    for (const v of document.querySelectorAll('video')) {
+      const q = v.getBoundingClientRect();
+      const w = Math.min(r.right, q.right) - Math.max(r.left, q.left);
+      const h = Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top);
+      if (w <= 0 || h <= 0) continue;
+      const overlap = (w * h) / Math.min(area, q.width * q.height || 1);
+      const samePoster = !!(v.poster && src && normKey(v.poster) === normKey(src));
+      if (samePoster || overlap > 0.6) {
+        const score = w * h;
+        if (!best || score > best.score) best = { v, score };
+      }
+    }
+    return best?.v || null;
+  }
+
   // The part of an element you can actually see: clipped by the window and by any parent
   // that hides overflow (e.g. the off-screen slides of an Instagram carousel).
   function shownRect(el) {
@@ -435,13 +458,18 @@
       const min = SITE === 'web' && el.tagName === 'IMG' ? 200 : 160; // ordinary websites: skip small icons/thumbnails
       if (raw.width < min || raw.height < min) continue;
       if (x < raw.left || x > raw.right || y < raw.top || y > raw.bottom) continue;
-      if (!eligible(el)) continue;
-      const r = shownRect(el);
+      let el2 = el;
+      if (el.tagName === 'IMG') {
+        const cv = coverVideo(el);
+        if (cv) el2 = cv; // the picture is just this video's cover: treat it as the video
+      }
+      if (!eligible(el2)) continue;
+      const r = shownRect(el2);
       if (!r || r.width < 120 || r.height < 120) continue;
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
       const a = r.width * r.height;
-      const score = (el.tagName === 'VIDEO' ? 0 : 1e9) + a; // prefer videos, then the smallest box
-      if (!best || score < best.score) best = { el, r, score };
+      const score = (el2.tagName === 'VIDEO' ? 0 : 1e9) + a; // prefer videos, then the smallest box
+      if (!best || score < best.score) best = { el: el2, r, score };
     }
     if (best) {
       clearTimeout(hideTimer);
@@ -725,6 +753,11 @@
   }
 
   function currentElement() {
+    const el = currentElementRaw();
+    return el && el.tagName === 'IMG' ? coverVideo(el) || el : el;
+  }
+
+  function currentElementRaw() {
     // 1) the picture or video you were just pointing at
     if (lastShown && Date.now() - lastShown.at < 60000 && lastShown.el.isConnected && visibleArea(lastShown.el) > 120 * 120) {
       return lastShown.el;
